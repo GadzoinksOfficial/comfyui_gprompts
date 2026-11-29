@@ -764,6 +764,19 @@ The server's settings win: when a ComfyUI page opens, its Settings screen is upd
 an old tab or another computer can't change them. Only changing a setting in Settings > Gadzoinks does.
 (API keys are never sent back to the browser, so a browser may still show an old key; re-enter it to replace the server's.)
 
+### Stale settings (wrong server, `Invalid API key`)
+If the nodes keep using an old hostname, port or API key even though Settings shows the right
+one, the server is still holding an older saved value. Restarting ComfyUI or reopening the
+browser won't fix it, because the saved value is loaded again. Re-typing the same value doesn't
+fix it either: Settings only sends a value when it changes. Force the change:
+
+1. In Settings > Gadzoinks, change the value to something else, e.g. `xyz`.
+2. Close Settings.
+3. Open Settings again and enter the correct value.
+
+Or stop ComfyUI, fix or delete `ComfyUI/user/gadzoinks_settings.json` (where the server saves
+these settings), and start it again. If you delete it, re-enter the settings once afterwards.
+
 To load with *Load Image From Immich*, the API key also needs `album.read`, `tag.read`,
 `asset.read`, `asset.download` and `asset.view` (or simply `all`).
 
