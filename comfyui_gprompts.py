@@ -103,26 +103,39 @@ def parse_bool_setting(value, default=False):
         return default
     return str(value).strip().lower() in ("true", "1", "on", "yes")
 
-def apply_settings(params):
+def apply_settings(params, mode="fill"):
     """Merge a settings payload from a frontend client into the_settings.
-    Blank values and known placeholder defaults never overwrite good values.
+
+    The server's settings (persisted to disk) are the source of truth:
+    - mode "fill" (default, used by every automatic sync: page load,
+      reconnect, request_settings): only fills keys the server has no value
+      for. A stale tab or another computer with an old hostname can't
+      overwrite the current one.
+    - mode "set": the user changed this setting in Settings > Gadzoinks;
+      it overwrites. Blank values and known placeholders still never
+      overwrite a good value.
+    Older frontend JS doesn't send a mode, so it gets "fill" too.
     Persists to disk when the result is a complete Immich set, or holds LLM
     API keys. Returns list of ignored keys."""
     skipped = []
+    applied = {}
     with settings_lock:
         for key, value in params.items():
             sval = "" if value is None else str(value).strip()
-            if sval == "" or sval in PLACEHOLDER_VALUES:
-                if the_settings.get(key):
+            current = the_settings.get(key)
+            has_current = current not in (None, "")
+            if has_current and (mode != "set" or sval == "" or sval in PLACEHOLDER_VALUES):
+                if str(current) != sval:
                     skipped.append(key)
-                    continue
+                continue
             the_settings[key] = value
+            applied[key] = value
             shown = "***" if is_secret_setting(key) and sval else value
-            dprint(f"setting [{key}]={shown}")
-        if not get_missing(the_settings) or any(the_settings.get(k) for k in LLM_SETTING_KEYS):
+            dprint(f"setting [{key}]={shown} ({mode})")
+        if applied and (not get_missing(the_settings) or any(the_settings.get(k) for k in LLM_SETTING_KEYS)):
             persist_settings(dict(the_settings))
-    if "debug_logging" in params:
-        set_debug(parse_bool_setting(params.get("debug_logging")))
+    if "debug_logging" in applied:
+        set_debug(parse_bool_setting(applied.get("debug_logging")))
     # Wake any execute() currently waiting on a settings refresh
     settings_updated.set()
     return skipped
@@ -1232,7 +1245,8 @@ class GPrompts(DynamicPromptEngine):
         # API key doesn't travel in the URL / server logs.
         dprint(f"/gprompts/setting GET")
         params = dict(request.rel_url.query)
-        skipped = apply_settings(params)
+        mode = "set" if params.pop("_mode", "fill") == "set" else "fill"
+        skipped = apply_settings(params, mode)
         if skipped:
             dprint(f"setting: ignored blank/placeholder values for {skipped}")
         dprint(f"setting the_settings {masked_settings(the_settings)}")
@@ -1247,10 +1261,22 @@ class GPrompts(DynamicPromptEngine):
                 raise ValueError("expected JSON object")
         except Exception as e:
             return web.json_response({"ok": False, "error": str(e)}, status=400)
-        skipped = apply_settings(params)
+        mode = "set" if params.pop("_mode", "fill") == "set" else "fill"
+        skipped = apply_settings(params, mode)
         if skipped:
-            dprint(f"setting: ignored blank/placeholder values for {skipped}")
+            dprint(f"setting: kept the server's values for {skipped} ({mode})")
         return web.json_response({"ok": True, "ignored": skipped})
+
+    @PromptServer.instance.routes.get("/gprompts/settings/current")
+    async def settings_current(request):
+        # The settings the server uses, so the browser can show them. Secret
+        # values (API keys, named servers) are never sent back, only whether
+        # they are set.
+        with settings_lock:
+            snap = dict(the_settings)
+        values = {k: v for k, v in snap.items() if not is_secret_setting(k)}
+        secrets_set = {k: bool(v) for k, v in snap.items() if is_secret_setting(k)}
+        return web.json_response({"values": values, "secrets_set": secrets_set})
 #######
 # Node registration
 NODE_CLASS_MAPPINGS = {
