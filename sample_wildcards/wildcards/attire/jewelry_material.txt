@@ -1,0 +1,105 @@
+gold
+rose gold
+white gold
+silver
+sterling silver
+platinum
+bronze
+copper
+brass
+iron
+damascus steel
+electrum
+orichalcum
+mithril
+adamant
+meteoric iron
+meteorite
+obsidian
+volcanic glass
+jet
+onyx
+agate
+chalcedony
+carnelian
+sardonyx
+jasper
+bloodstone
+malachite
+azurite
+lapis lazuli
+turquoise
+jade
+nephrite
+jadeite
+emerald
+ruby
+sapphire
+diamond
+black diamond
+opal
+fire opal
+black opal
+moonstone
+sunstone
+labradorite
+amethyst
+citrine
+topaz
+blue topaz
+aquamarine
+tourmaline
+peridot
+garnet
+spinel
+zircon
+tanzanite
+alexandrite
+rose quartz
+clear quartz
+smoky quartz
+rutilated quartz
+aventurine
+tiger's eye
+hematite
+magnetite
+pyrite
+amber
+copal
+jet bead
+coral
+red coral
+black coral
+pearl
+freshwater pearl
+saltwater pearl
+black pearl
+baroque pearl
+mother of pearl
+abalone shell
+nacre
+ivory
+bone
+carved bone
+whale bone
+shell
+seashell
+cowrie shell
+scallop shell
+nautilus shell
+sea glass
+driftwood
+wood
+ebony
+rosewood
+sandalwood
+oak
+yew
+birch
+bog oak
+dragon scale
+dragon bone
+fae silver
+elven gold
+dwarven steel
+
