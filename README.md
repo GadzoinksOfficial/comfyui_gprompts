@@ -98,6 +98,27 @@ If you need a literal `|` inside an option, escape it with a backslash: `\|`.
 ### Wildcards
 Wildcard files are either .txt or .json and go in `comfyui/models/wildcards`.
 
+#### Installing the sample wildcards
+This pack ships sample wildcard files (hair colors, beards, styles, artists, and more) in
+`comfyui_gprompts/sample_wildcards`. ComfyUI does not see them there: **copy them to
+`ComfyUI/models/wildcards`** yourself, then refresh the browser page (or restart ComfyUI).
+
+From the ComfyUI folder:
+
+- **Linux / macOS**
+  ```
+  mkdir -p models/wildcards
+  cp -r custom_nodes/comfyui_gprompts/sample_wildcards/wildcards/* models/wildcards/
+  ```
+- **Windows, Command Prompt**
+  ```
+  xcopy /E /I custom_nodes\comfyui_gprompts\sample_wildcards\wildcards models\wildcards
+  ```
+
+Copy the files *inside* `sample_wildcards/wildcards`, so that you end up with
+`models/wildcards/hair_color.txt`, not `models/wildcards/wildcards/hair_color.txt`. The copy is
+yours to edit; updating the node pack does not overwrite it.
+
 You can use a wildcard file with a list of options:
 ```
 a woman with {{__hair_color__}} {{__hair_style__}} hair
