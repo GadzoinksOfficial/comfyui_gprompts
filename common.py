@@ -376,8 +376,16 @@ class DynamicPromptEngine:
         # Find wildcard references like __filename__ or directory__filename__ or nested__dir__file__
         dprint(f"resolve_wildcard_references text:{text}")
 
-        # Look for entire wildcard pattern with the surrounding __
-        wildcard_pattern = re.search(r'__(.*?)__', text)
+        # A block that is just one wildcard: take everything between the
+        # outer __ pairs, so nested paths like __attire__jewelry_woman__ keep
+        # their folder parts (a non-greedy __(.*?)__ would stop at "attire").
+        # Same rule as random blocks in process_random_blocks.
+        stripped = text.strip()
+        whole = re.fullmatch(r'__(.+)__', stripped)
+        if whole and '|' not in stripped:
+            wildcard_pattern = whole
+        else:
+            wildcard_pattern = re.search(r'__(.*?)__', text)
         if wildcard_pattern:
             wildcard_name = wildcard_pattern.group(1)
             dprint(f"resolve_wildcard_references found wildcard name: {wildcard_name}")
