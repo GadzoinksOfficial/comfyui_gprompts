@@ -40,10 +40,66 @@ function collectSettings() {
     return payload;
 }
 
+// The server's saved settings are the source of truth. Automatic syncs (page
+// load, reconnect, backend request) send this browser's values in "fill"
+// mode: the server only uses them for settings it has no value for, so a
+// stale tab or another computer can't overwrite the current hostname.
+// Only an edit in Settings > Gadzoinks is sent in "set" mode and overwrites.
 async function syncSettingsToBackend(reason) {
     const payload = collectSettings();
-    dprint(`Syncing settings to backend (${reason}):`, payload);
-    return setbackendVariables(payload);
+    dprint(`Syncing settings to backend (${reason}, fill only):`, payload);
+    return setbackendVariables(payload, "fill");
+}
+
+// onChange also fires while ComfyUI loads the settings store, and when we
+// copy the server's values into this browser (pullServerSettings). Neither
+// is a user edit, so neither may overwrite the server.
+let settingsReady = false;
+let applyingServerValues = false;
+
+function pushEdit(backendKey) {
+    return (value, oldValue) => {
+        if (!settingsReady || applyingServerValues) { return; }
+        if (value === oldValue) { return; }
+        dprint(`Setting edited: ${backendKey}`);
+        setbackendVariables({[backendKey]: value}, "set");
+    };
+}
+
+// Copy the server's values into this browser's Settings screen, so it shows
+// what the nodes really use (and a stale tab is corrected, not obeyed).
+// Secret values (API keys, named servers) are never sent by the server.
+async function pullServerSettings() {
+    let values;
+    try {
+        const response = await api.fetchApi("/gprompts/settings/current");
+        if (!response || !response.ok) { return; }  // older backend
+        values = (await response.json()).values || {};
+    } catch (e) {
+        dprint("Could not read server settings:", e);
+        return;
+    }
+    const settings = app.ui.settings;
+    const setValue = (settings.setSettingValueAsync || settings.setSettingValue).bind(settings);
+    applyingServerValues = true;
+    try {
+        for (const [settingId, backendKey] of Object.entries(SETTING_MAP)) {
+            let serverValue = values[backendKey];
+            if (serverValue === undefined || serverValue === null || serverValue === "") { continue; }
+            const local = settings.getSettingValue(settingId);
+            if (typeof local === "boolean" && typeof serverValue !== "boolean") {
+                serverValue = ["true", "1", "on", "yes"].includes(String(serverValue).trim().toLowerCase());
+            }
+            if (String(local) !== String(serverValue)) {
+                dprint(`Using the server's ${backendKey} in this browser`);
+                await setValue(settingId, serverValue);
+            }
+        }
+    } catch (e) {
+        dprint("Could not apply server settings:", e);
+    } finally {
+        applyingServerValues = false;
+    }
 }
 
 app.registerExtension({
@@ -59,7 +115,7 @@ app.registerExtension({
                 { value: false, text: "Off" },
             ],
             category: ["Gadzoinks", "Account", "IncludeHostname"],
-            async onChange(value) { setbackendVariables({immich_includehostname: value}); }
+            onChange: pushEdit("immich_includehostname"),
         },
         {
             id: "Gadzoinks.immich_save_also",
@@ -71,7 +127,7 @@ app.registerExtension({
                 { value: false, text: "Off" },
             ],
             category: ["Gadzoinks", "Account", "Save_also"],
-            async onChange(value) { setbackendVariables({immich_save_also: value}); }
+            onChange: pushEdit("immich_save_also"),
         },
         {
             id: "Gadzoinks.immich.base_tags",
@@ -79,7 +135,7 @@ app.registerExtension({
             type: "text",
             defaultValue: "",
             category: ["Gadzoinks", "Account", "Tags"],
-            async onChange(value) { setbackendVariables({immich_base_tags: value}); }
+            onChange: pushEdit("immich_base_tags"),
         },
         {
             id: "Gadzoinks.immich.default_album",
@@ -87,7 +143,7 @@ app.registerExtension({
             type: "text",
             defaultValue: "",
             category: ["Gadzoinks", "Account", "Album"],
-            async onChange(value) { setbackendVariables({immich_default_album: value}); }
+            onChange: pushEdit("immich_default_album"),
         },
         {
             id: "Gadzoinks.immich.port",
@@ -95,7 +151,7 @@ app.registerExtension({
             type: "text",
             defaultValue: "2283",
             category: ["Gadzoinks", "Account", "Port"],
-            async onChange(value) { setbackendVariables({immich_port: value}); }
+            onChange: pushEdit("immich_port"),
         },
         {
             // NOTE: defaults are now empty instead of "example.local"/"secret".
@@ -107,7 +163,7 @@ app.registerExtension({
             type: "text",
             defaultValue: "",
             category: ["Gadzoinks", "Account", "Hostname"],
-            async onChange(value) { setbackendVariables({immich_hostname: value}); }
+            onChange: pushEdit("immich_hostname"),
         },
         {
             id: "Gadzoinks.immich.apikey",
@@ -115,7 +171,7 @@ app.registerExtension({
             type: "text",
             defaultValue: "",
             category: ["Gadzoinks", "Account", "Apikey"],
-            async onChange(value) { setbackendVariables({immich_apikey: value}); }
+            onChange: pushEdit("immich_apikey"),
         },
         {
             // API keys for "Prompt Enhancer Loader (API)". Kept here, not on the
@@ -126,7 +182,7 @@ app.registerExtension({
             type: "text",
             defaultValue: "",
             category: ["Gadzoinks", "LLM", "ApiKey"],
-            async onChange(value) { setbackendVariables({llm_api_key: value}); }
+            onChange: pushEdit("llm_api_key"),
         },
         {
             id: "Gadzoinks.llm.api_keys",
@@ -136,7 +192,7 @@ app.registerExtension({
             type: "text",
             defaultValue: "",
             category: ["Gadzoinks", "LLM", "ApiKeys"],
-            async onChange(value) { setbackendVariables({llm_api_keys: value}); }
+            onChange: pushEdit("llm_api_keys"),
         },
         {
             // Server addresses for Prompt Enhancer Loader (API), picked by name in
@@ -149,7 +205,7 @@ app.registerExtension({
             type: "text",
             defaultValue: "",
             category: ["Gadzoinks", "LLM", "Servers"],
-            async onChange(value) { setbackendVariables({llm_servers: value}); }
+            onChange: pushEdit("llm_servers"),
         },
         {
             // Debug detail in the ComfyUI console. Turn on when reporting a problem.
@@ -160,18 +216,23 @@ app.registerExtension({
             type: "boolean",
             defaultValue: false,
             category: ["Gadzoinks", "Debug", "Logging"],
-            async onChange(value) { setbackendVariables({debug_logging: value}); }
+            onChange: pushEdit("debug_logging"),
         },
     ],
     async setup() {
         dprint("Setting up Gadzoinks extension setup()");
-        // Force-sync all settings to backend on load
-        setTimeout(() => syncSettingsToBackend("initial load"), 500);
+        // On load: show the server's settings in this browser, then offer
+        // this browser's values for anything the server doesn't have yet
+        // (first run). Edits are accepted only after this.
+        setTimeout(async () => {
+            await pullServerSettings();
+            await syncSettingsToBackend("initial load");
+            settingsReady = true;
+        }, 500);
 
-        // Re-sync whenever the websocket reconnects. Over a weak link (VPN)
-        // the client semi-disconnects; on reconnect the server may have
-        // restarted or missed a request_settings round-trip, so push fresh
-        // values without being asked.
+        // Re-sync whenever the websocket reconnects (fill only). Over a weak
+        // link (VPN) the server may have restarted and lost its in-memory
+        // settings; this fills them in again without overwriting anything.
         api.addEventListener("reconnected", () => {
             dprint("Websocket reconnected");
             syncSettingsToBackend("reconnect");
@@ -208,12 +269,13 @@ app.registerExtension({
     },
 });
 
-async function setbackendVariables(params = {}) {
+async function setbackendVariables(params = {}, mode = "fill") {
     const payload = {};
     for (const [key, value] of Object.entries(params)) {
         if (value != null) { payload[key] = value; }
     }
     if (Object.keys(payload).length === 0) { return null; }
+    payload._mode = mode;
     try {
         // POST with a JSON body so the API key doesn't end up in URLs /
         // server access logs. Falls back to the legacy GET endpoint if the

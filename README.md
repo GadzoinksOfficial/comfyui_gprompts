@@ -781,6 +781,9 @@ Enter the API Key, the Hostname, and the Port.
 - **Default Tags**: these tags are combined with the tags in the node.
 
 Settings are remembered on the ComfyUI server, so saving keeps working after a restart or if the browser is disconnected.
+The server's settings win: when a ComfyUI page opens, its Settings screen is updated to the server's values, and
+an old tab or another computer can't change them. Only changing a setting in Settings > Gadzoinks does.
+(API keys are never sent back to the browser, so a browser may still show an old key; re-enter it to replace the server's.)
 
 To load with *Load Image From Immich*, the API key also needs `album.read`, `tag.read`,
 `asset.read`, `asset.download` and `asset.view` (or simply `all`).
