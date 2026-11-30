@@ -226,10 +226,14 @@ model samples at the same time. That takes ComfyUI down (`Fatal Python error: Ab
 dumped). To prefetch with a local model, run it on the CPU (`gpu_layers` 0; the vision projector
 then runs on the CPU too) or behind a server such as Ollama or llama-server.
 
-The next run's expansion is predictable for sequential `{{ }}` blocks and for random `{ }` blocks
-with a fixed seed. With the seed set to randomize and random blocks in the text, the prediction is
-usually wrong: the background rewrite is dropped and that run calls the LLM itself (no gain, no
-harm). After the last run of a batch one background rewrite goes unused, which on a paid API is one
+Random `{ }` blocks depend on the seed, so the prefetch needs the next run's seed. When the next
+run is already queued (batch count above 1, or you queue again while one is running), the node
+reads its real seed from ComfyUI's queue, so every seed setting works: fixed, increment,
+randomize, or a seed you changed by hand. When nothing is queued yet, it guesses: the same seed,
+or the next one if the seed increments. With randomize and runs queued one at a time the next seed
+can't be known, so it doesn't prefetch (the console says so once). If a prefetched rewrite doesn't
+match the run after all, it is dropped, the console says why, and that run calls the LLM itself.
+After the last run of a batch one background rewrite can go unused, which on a paid API is one
 wasted call.
 
 In substitute mode, **preserve_dynamic_words** (on by default) asks the LLM to keep the chosen words
