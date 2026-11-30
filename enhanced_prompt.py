@@ -1676,10 +1676,44 @@ class _Prefetch:
         return self.result
 
 
-def _stop_prefetch(state):
+def _stop_prefetch(state, reason=None):
     pf = state.pop("prefetch", None) if state else None
     if pf is not None:
         pf.stop()
+        if reason:
+            log.info(f"GPromptsEnhanced: dropped the prefetched rewrite: {reason}")
+
+
+def _next_queued_inputs(unique_id, class_type):
+    """Inputs of this node in the next queued prompt, or None if nothing queued
+    contains it. ComfyUI applies 'control after generate' when a run is queued,
+    so a queued prompt already holds that run's real seed."""
+    try:
+        queue = PromptServer.instance.prompt_queue
+        if hasattr(queue, "get_current_queue_volatile"):
+            _running, pending = queue.get_current_queue_volatile()
+        else:
+            _running, pending = queue.get_current_queue()
+        # Items are (number, prompt_id, prompt, extra_data, outputs, ...); lowest number runs first.
+        for item in sorted(pending, key=lambda it: it[0]):
+            node = item[2].get(unique_id) if isinstance(item[2], dict) else None
+            if isinstance(node, dict) and node.get("class_type") == class_type:
+                return node.get("inputs") or {}
+    except Exception as e:
+        log.debug(f"GPromptsEnhanced: could not read the queue: {e}")
+    return None
+
+
+def _predict_next_seed(state, seed):
+    """No queued run to read: guess from the seeds of the last runs.
+    Returns (seed, how) or (None, why) when the next seed can't be known."""
+    previous = state.get("last_seed")
+    if seed == 0 or previous is None or previous == seed:
+        return seed, "same seed"
+    if seed == previous + 1:
+        return seed + 1, "seed increments"
+    return None, (f"the seed changes every run ({previous} -> {seed}) and the next run isn't "
+                  f"queued yet; queue several runs at once to prefetch with randomized seeds")
 
 
 ENHANCE_EVERY_RUN = "every run"
@@ -1911,6 +1945,35 @@ class GPromptsEnhanced(io.ComfyNode):
         return not enhancer.uses_local_gpu(has_images)
 
     @staticmethod
+    def _next_seed(unique_id, prompt, text, seed, state):
+        """The seed the next run of this node will have, or None to skip the prefetch.
+        Read from the next queued prompt when there is one (exact, whatever
+        'control after generate' does); otherwise predicted from the last runs."""
+        mine = prompt.get(unique_id) if isinstance(prompt, dict) else None
+        class_type = mine.get("class_type") if isinstance(mine, dict) else None
+        inputs = _next_queued_inputs(unique_id, class_type) if class_type else None
+        if inputs is not None:
+            queued_text = inputs.get("text")
+            if isinstance(queued_text, str) and queued_text != text:
+                log.debug("GPromptsEnhanced: the next queued run has different text; not prefetching")
+                return None
+            queued_seed = inputs.get("seed")
+            if isinstance(queued_seed, int) and not isinstance(queued_seed, bool):
+                state["read_queue"] = True
+                log.debug(f"GPromptsEnhanced: next queued run has seed {queued_seed}")
+                return queued_seed
+            # The seed comes from another node's output: fall through and predict.
+        next_seed, how = _predict_next_seed(state, seed)
+        if next_seed is None:
+            # Once per batch. Not at the end of a queued batch: nothing left to prefetch.
+            if not state.get("told_unknown_seed") and not state.get("read_queue"):
+                state["told_unknown_seed"] = True
+                log.info(f"GPromptsEnhanced: not prefetching: {how}")
+        else:
+            log.debug(f"GPromptsEnhanced: nothing queued; prefetching with seed {next_seed} ({how})")
+        return next_seed
+
+    @staticmethod
     def _start_prefetch(engine, text, seed, enhancer, refs):
         """Expand the next run now (without disturbing the engine's random state) and
         start its rewrite on a worker thread."""
@@ -2008,7 +2071,7 @@ class GPromptsEnhanced(io.ComfyNode):
                enhancer.cache_key_for(bool(refs)), images_fingerprint(refs))
         state = _NODE_STATE.get(unique_id)
         if state is None or state["key"] != key:
-            _stop_prefetch(state)
+            _stop_prefetch(state, "the text, enhancer, mode or images changed")
             engine = DynamicPromptEngine()
             engine.previous_text = text
             engine.previous_delim_style = delimiter_style
@@ -2030,6 +2093,15 @@ class GPromptsEnhanced(io.ComfyNode):
         if pf is not None and (pf.iteration != iteration or pf.expanded != expanded
                                or not every_run):
             pf.stop()               # predicted a different prompt (e.g. the seed changed)
+            if not every_run:
+                why = f"enhance is now '{enhance}'"
+            elif pf.iteration != iteration:
+                why = f"it was for iteration {pf.iteration}, this is {iteration}"
+            elif pf.seed != seed:
+                why = f"it used seed {pf.seed}, this run has seed {seed}"
+            else:
+                why = "the dynamic prompt expanded differently"
+            log.info(f"GPromptsEnhanced: dropped the prefetched rewrite: {why}")
             pf = None
 
         prefetched = None
@@ -2073,7 +2145,10 @@ class GPromptsEnhanced(io.ComfyNode):
         engine.current_iteration += 1
         result = state["result"]
         if every_run and cls._prefetch_wanted(prefetch_next, enhancer, bool(refs)):
-            state["prefetch"] = cls._start_prefetch(engine, text, seed, enhancer, refs)
+            next_seed = cls._next_seed(unique_id, prompt, text, seed, state)
+            if next_seed is not None:
+                state["prefetch"] = cls._start_prefetch(engine, text, next_seed, enhancer, refs)
+        state["last_seed"] = seed
 
         if workflow_id:
             promtpForId[workflow_id] = final
