@@ -39,6 +39,7 @@ import folder_paths
 import os
 from PIL import Image
 from PIL.ExifTags import TAGS
+import hashlib
 import json
 import threading
 from .immich_importer import ImmichImporter, json_safe

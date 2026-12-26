@@ -1,4 +1,5 @@
 # v3_nodes.py
+import json
 import os
 import socket
 import uuid
@@ -12,7 +13,7 @@ from comfy_api.latest import io
 from comfy_extras.nodes_video import SaveVideo
 from comfy_extras.nodes_audio import SaveAudioAdvanced
 from .immich_importer import ImmichImporter, json_safe
-from .comfyui_gprompts import get_last_prompt,parse_bool_setting,add_note_node_to_workflow,extract_computed_prompt,get_missing,get_immich_settings,get_settings_file,apply_settings,dprint,masked_settings,add_note_to_pnginfo
+from .comfyui_gprompts import get_last_prompt,parse_bool_setting,add_note_node_to_workflow,extract_computed_prompt,get_missing,get_immich_settings,get_settings_file,apply_settings,dprint,masked_settings,add_note_to_pnginfo,add_to_delete_queue
 from .common import get_logger, immich_url
 
 log = get_logger("immich")
@@ -180,7 +181,7 @@ class GSaveAudioToImmich(SaveAudioAdvanced):
                     try:
                         mp4_path = make_mp4(temp_fullpath,image = image,notes = "")
                         dprint(f"mp4_path:{mp4_path}")
-                        upload_rc = importer.upload_photo(mp4_path, album, tags = user_tags,structured_tags=structured_tags,rating=rating, comfy_workflow=workflow)
+                        upload_rc = importer.upload_photo(mp4_path, album_name, tags = user_tags,structured_tags=structured_tags,rating=rating, comfy_workflow=workflow)
                     finally:
                         os.rename(temp_fullpath, imm_fullpath)
                 else:
@@ -326,7 +327,7 @@ class GSaveVideoToImmich(SaveVideo):
                     temp_fullpath = os.path.join(directory, imm_filename)
                     os.rename(imm_fullpath, temp_fullpath)
                     try:
-                        upload_rc = importer.upload_photo(temp_fullpath, album, tags = user_tags,structured_tags=structured_tags,rating=rating, comfy_workflow=workflow)
+                        upload_rc = importer.upload_photo(temp_fullpath, album_name, tags = user_tags,structured_tags=structured_tags,rating=rating, comfy_workflow=workflow)
                     finally:
                         os.rename(temp_fullpath, imm_fullpath)
                 else:
