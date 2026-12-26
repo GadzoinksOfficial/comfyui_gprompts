@@ -6,6 +6,7 @@ import re
 import json
 import random
 import itertools
+from urllib.parse import urlsplit
 from PIL import Image as PILImage, ImageDraw, ImageFont
 import numpy as np
 import torch
@@ -83,6 +84,26 @@ def set_debug(on):
 def dprint(a):
     """Debug detail: shown only with debug logging on."""
     log.debug("%s", a)
+
+
+def immich_url(settings):
+    """Immich's base URL from the Hostname and Port settings.
+
+    Hostname may be a bare name ("example.com") or a pasted address
+    ("https://example.com:2283/"). http is assumed when there is no scheme, a
+    port in Hostname wins over the Port setting, and any path is dropped."""
+    host = str(settings.get("immich_hostname") or "").strip()
+    port = str(settings.get("immich_port") or "").strip()
+    scheme, sep, rest = host.partition("://")
+    if not sep:
+        scheme, rest = "http", host
+    if rest.count(":") > 1 and not rest.startswith("["):
+        rest = f"[{rest.split('/')[0]}]"           # bare IPv6 address
+    netloc = urlsplit(f"//{rest}").netloc
+    if not re.search(r":\d+$", netloc):
+        netloc = f"{netloc.rstrip(':')}:{port}"
+    return f"{scheme.lower()}://{netloc}"
+
 
 # (♩ ♪ ♫ ♬, U+2669–266C)
 

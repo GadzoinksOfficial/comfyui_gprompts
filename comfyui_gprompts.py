@@ -42,7 +42,7 @@ from PIL.ExifTags import TAGS
 import json
 import threading
 from .immich_importer import ImmichImporter, json_safe
-from .common import dprint, DynamicPromptEngine, get_logger, set_debug
+from .common import dprint, DynamicPromptEngine, get_logger, set_debug, immich_url
 from .image_fit import (ASPECT_OPTIONS, ASPECT_TOOLTIP, MAX_MEGAPIXELS_TOOLTIP,
                         fit_image, open_image)
 
@@ -888,12 +888,10 @@ class GImageSaveImmich(SaveImage):
         dprint(f"imm_filename:{imm_filename}")
         dprint(f"imm_fullpath:{imm_fullpath}")
         # Validation, I am putting this after the image is saved to file system
-        server = settings.get("immich_hostname")
-        port = settings.get("immich_port")
         api_key = settings.get('immich_apikey')
         flag_includehostname = parse_bool_setting(settings.get('immich_includehostname'))
         dprint(f"flag_includehostname:{flag_includehostname}")
-        url = f"http://{server}:{port}"
+        url = immich_url(settings)
         missing = get_missing(settings)
         if missing:
             log.error("IMMICH CONFIGURATION ERROR - Save to Immich Server node is missing: %s. "

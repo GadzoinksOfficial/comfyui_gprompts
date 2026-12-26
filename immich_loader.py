@@ -17,7 +17,7 @@ from aiohttp import web
 from comfy_api.latest import io as cio
 from server import PromptServer
 
-from .common import get_logger
+from .common import get_logger, immich_url
 from .comfyui_gprompts import get_immich_settings, get_missing, masked_settings
 from .immich_importer import ImmichImporter, ImmichError
 from .image_fit import (ASPECT_OPTIONS, ASPECT_TOOLTIP, MAX_MEGAPIXELS_TOOLTIP,
@@ -444,7 +444,7 @@ class GLoadImageFromImmich(cio.ComfyNode):
             log.debug("settings snapshot: %s", masked_settings(settings))
             raise ValueError(f"Load From Immich: missing {', '.join(missing)}. "
                              f"Open Settings, Gadzoinks to configure.")
-        url = f"http://{settings.get('immich_hostname')}:{settings.get('immich_port')}"
+        url = immich_url(settings)
         importer = ImmichImporter(url, settings.get("immich_apikey"), importer_name="GLoadImageFromImmich")
         album, tag = (album or "").strip(), (tag or "").strip()
         asset_id = (asset_id or "").strip()
@@ -518,7 +518,7 @@ def immich_names(refresh=False):
     if missing:
         return {"albums": [], "tags": [], "error": f"Immich is not set up: missing {', '.join(missing)} "
                                                    f"(Settings > Gadzoinks)."}
-    url = f"http://{settings.get('immich_hostname')}:{settings.get('immich_port')}"
+    url = immich_url(settings)
     key = (url, settings.get("immich_apikey"))
     now = time.time()
     if (not refresh and _names_cache["key"] == key and _names_cache["data"] is not None

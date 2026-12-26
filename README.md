@@ -778,7 +778,8 @@ Save images, video, and audio to an Immich server, and load images back from it:
 Create an API Key in your Immich server.
 
 Install the node in ComfyUI and go to Settings. In Settings look for the **Gadzoinks** section.
-Enter the API Key, the Hostname, and the Port.
+Enter the API Key, the Hostname, and the Port. Hostname can be a name (`example.com`) or a full address
+(`https://example.com`); a port in the address is used instead of the Port setting.
 
 - **Save to Disk**: if disabled, the file is deleted from the ComfyUI server file system after uploading to Immich.
 - **Default Album**: album to use if none is specified in the node.

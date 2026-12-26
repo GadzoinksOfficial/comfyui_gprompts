@@ -13,7 +13,7 @@ from comfy_extras.nodes_video import SaveVideo
 from comfy_extras.nodes_audio import SaveAudioAdvanced
 from .immich_importer import ImmichImporter, json_safe
 from .comfyui_gprompts import get_last_prompt,parse_bool_setting,add_note_node_to_workflow,extract_computed_prompt,get_missing,get_immich_settings,get_settings_file,apply_settings,dprint,masked_settings,add_note_to_pnginfo
-from .common import get_logger
+from .common import get_logger, immich_url
 
 log = get_logger("immich")
 from  .common import  pil_to_comfy, cover_from_tensor, fallback_cover,fallback_cover_os
@@ -153,12 +153,10 @@ class GSaveAudioToImmich(SaveAudioAdvanced):
         dprint(f"imm_filename:{imm_filename}")
         dprint(f"imm_fullpath:{imm_fullpath}")
         # Validation, I am putting this after the image is saved to file system
-        server = settings.get("immich_hostname")
-        port = settings.get("immich_port")
         api_key = settings.get('immich_apikey')
         flag_includehostname = parse_bool_setting(settings.get('immich_includehostname'))
         dprint(f"flag_includehostname:{flag_includehostname}")
-        url = f"http://{server}:{port}"
+        url = immich_url(settings)
         missing = get_missing(settings)
         if missing:
             log.error("IMMICH CONFIGURATION ERROR - Save to Immich Server node is missing: %s. "
@@ -303,12 +301,10 @@ class GSaveVideoToImmich(SaveVideo):
         dprint(f"imm_filename:{imm_filename}")
         dprint(f"imm_fullpath:{imm_fullpath}")
         # Validation, I am putting this after the image is saved to file system
-        server = settings.get("immich_hostname")
-        port = settings.get("immich_port")
         api_key = settings.get('immich_apikey')
         flag_includehostname = parse_bool_setting(settings.get('immich_includehostname'))
         dprint(f"flag_includehostname:{flag_includehostname}")
-        url = f"http://{server}:{port}"
+        url = immich_url(settings)
         missing = get_missing(settings)
         if missing:
             log.error("IMMICH CONFIGURATION ERROR - Save to Immich Server node is missing: %s. "
