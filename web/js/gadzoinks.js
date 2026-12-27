@@ -20,6 +20,8 @@ const SETTING_MAP = {
     "Gadzoinks.immich.hostname":         "immich_hostname",
     "Gadzoinks.immich.apikey":           "immich_apikey",
     "Gadzoinks.immich.include.hostname": "immich_includehostname",
+    "Gadzoinks.immich.servers":          "immich_servers",
+    "Gadzoinks.immich.api_keys":         "immich_api_keys",
     "Gadzoinks.llm.api_key":             "llm_api_key",
     "Gadzoinks.llm.api_keys":            "llm_api_keys",
     "Gadzoinks.llm.servers":             "llm_servers",
@@ -57,12 +59,13 @@ async function syncSettingsToBackend(reason) {
 let settingsReady = false;
 let applyingServerValues = false;
 
-function pushEdit(backendKey) {
-    return (value, oldValue) => {
+function pushEdit(backendKey, afterEdit) {
+    return async (value, oldValue) => {
         if (!settingsReady || applyingServerValues) { return; }
         if (value === oldValue) { return; }
         dprint(`Setting edited: ${backendKey}`);
-        setbackendVariables({[backendKey]: value}, "set");
+        await setbackendVariables({[backendKey]: value}, "set");
+        await afterEdit?.();
     };
 }
 
@@ -174,6 +177,29 @@ app.registerExtension({
             onChange: pushEdit("immich_apikey"),
         },
         {
+            // More servers, picked by name in the Immich nodes' server list. The
+            // hostname above is "default". Only the name is saved in workflows.
+            id: "Gadzoinks.immich.servers",
+            name: "Immich servers, named (name=address; name=address)",
+            tooltip: "Extra Immich servers, e.g. studio=http://192.168.1.30:2283; " +
+                     "photos=https://photos.example.com " +
+                     "Pick one by name with server on the Immich nodes. Each needs a key below.",
+            type: "text",
+            defaultValue: "",
+            category: ["Gadzoinks", "Account", "Servers"],
+            onChange: pushEdit("immich_servers", () => refreshImmichServers()),
+        },
+        {
+            id: "Gadzoinks.immich.api_keys",
+            name: "Immich API keys, named (name=key; name=key)",
+            tooltip: "The API key for each named Immich server, under the same name, " +
+                     "e.g. studio=abc123; photos=def456",
+            type: "text",
+            defaultValue: "",
+            category: ["Gadzoinks", "Account", "ServerKeys"],
+            onChange: pushEdit("immich_api_keys"),
+        },
+        {
             // API keys for "Prompt Enhancer Loader (API)". Kept here, not on the
             // node, so they never end up in saved workflows or image metadata.
             id: "Gadzoinks.llm.api_key",
@@ -228,6 +254,7 @@ app.registerExtension({
             await pullServerSettings();
             await syncSettingsToBackend("initial load");
             settingsReady = true;
+            await refreshImmichServers();
         }, 500);
 
         // Re-sync whenever the websocket reconnects (fill only). Over a weak
@@ -235,7 +262,7 @@ app.registerExtension({
         // settings; this fills them in again without overwriting anything.
         api.addEventListener("reconnected", () => {
             dprint("Websocket reconnected");
-            syncSettingsToBackend("reconnect");
+            syncSettingsToBackend("reconnect").then(() => refreshImmichServers());
         });
 
         api.addEventListener("gprompts_executed", ({detail}) => {
@@ -305,6 +332,50 @@ async function legacyGetFallback(payload) {
 
 
 // ---------------------------------------------------------------------------
+// Immich nodes: keep the server list current when the named servers change, so
+// a new one can be picked without reloading the page.
+// ---------------------------------------------------------------------------
+const IMMICH_NODES = ["GLoadImageFromImmich", "GImageSaveImmich", "GSaveVideoToImmich", "GSaveAudioToImmich"];
+let immichServers = null;       // names from the backend; null until first read
+
+function applyImmichServers(node) {
+    const widget = node.widgets?.find((w) => w.name === "server");
+    // The node's own choice is kept even if it is not in the list (a workflow
+    // from another machine): running it then says which server is missing.
+    if (widget?.options && immichServers) widget.options.values = [...immichServers];
+}
+
+function forEachNode(graph, fn) {
+    for (const node of graph?.nodes ?? graph?._nodes ?? []) {
+        fn(node);
+        if (node.subgraph) forEachNode(node.subgraph, fn);
+    }
+}
+
+async function refreshImmichServers() {
+    try {
+        const response = await api.fetchApi("/gadzoinks/immich/servers");
+        if (!response.ok) return;           // older backend
+        immichServers = (await response.json()).servers;
+    } catch (e) {
+        dprint("Could not read the Immich server names:", e);
+        return;
+    }
+    forEachNode(app.graph, (node) => {
+        if (IMMICH_NODES.includes(node.comfyClass ?? node.type)) applyImmichServers(node);
+    });
+    app.graph?.setDirtyCanvas?.(true, true);
+}
+
+app.registerExtension({
+    name: "Gadzoinks.ImmichServers",
+    nodeCreated(node) {
+        if (IMMICH_NODES.includes(node.comfyClass)) applyImmichServers(node);
+    },
+});
+
+
+// ---------------------------------------------------------------------------
 // Load Image From Immich: "choose album" / "choose tag" pickers.
 // The album and tag text boxes stay as they are (typeable, linkable, saved as
 // before); each picker lists the names from Immich and fills its box. The
@@ -313,9 +384,11 @@ async function legacyGetFallback(payload) {
 const IMMICH_ANY = "(any)";
 const IMMICH_REFRESH = "↻ refresh list";
 
-async function fetchImmichNames(refresh) {
+async function fetchImmichNames(server, refresh) {
+    const query = new URLSearchParams({ server });
+    if (refresh) query.set("refresh", "1");
     try {
-        const response = await api.fetchApi(`/gadzoinks/immich/names${refresh ? "?refresh=1" : ""}`);
+        const response = await api.fetchApi(`/gadzoinks/immich/names?${query}`);
         if (!response.ok) {
             return { albums: [], tags: [], error: `the server answered ${response.status} (restart ComfyUI after updating the node?)` };
         }
@@ -342,7 +415,8 @@ function menuEvent(event) {
 
 async function openImmichPicker(node, target, field, event, refresh = false) {
     const ev = menuEvent(event);
-    const data = await fetchImmichNames(refresh);
+    const server = node.widgets?.find((w) => w.name === "server")?.value || "default";
+    const data = await fetchImmichNames(server, refresh);
     const names = (field === "album" ? data.albums : data.tags) || [];
     const values = [IMMICH_ANY, ...names, IMMICH_REFRESH];
     if (data.error) {
@@ -354,7 +428,7 @@ async function openImmichPicker(node, target, field, event, refresh = false) {
         event: ev,
         // "dark" is the combo-box style; the frontend adds a type-to-filter box to it.
         className: "dark",
-        title: field === "album" ? "Immich albums" : "Immich tags",
+        title: (field === "album" ? "Immich albums" : "Immich tags") + (server === "default" ? "" : ` on ${server}`),
         callback: (value) => {
             const v = typeof value === "string" ? value : value?.content;
             if (v === IMMICH_REFRESH) {

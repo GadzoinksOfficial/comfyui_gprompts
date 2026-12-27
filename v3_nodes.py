@@ -13,8 +13,9 @@ from comfy_api.latest import io
 from comfy_extras.nodes_video import SaveVideo
 from comfy_extras.nodes_audio import SaveAudioAdvanced
 from .immich_importer import ImmichImporter, json_safe
-from .comfyui_gprompts import get_last_prompt,parse_bool_setting,add_note_node_to_workflow,extract_computed_prompt,get_missing,get_immich_settings,get_settings_file,apply_settings,dprint,masked_settings,add_note_to_pnginfo,add_to_delete_queue
-from .common import get_logger, immich_url
+from .comfyui_gprompts import get_last_prompt,parse_bool_setting,add_note_node_to_workflow,extract_computed_prompt,get_missing,get_immich_settings,get_settings_file,apply_settings,dprint,masked_settings,add_note_to_pnginfo,add_to_delete_queue,the_settings
+from .common import (get_logger, immich_url, immich_server_names, DEFAULT_IMMICH_SERVER,
+                     IMMICH_SERVER_TOOLTIP)
 
 log = get_logger("immich")
 from  .common import  pil_to_comfy, cover_from_tensor, fallback_cover,fallback_cover_os
@@ -86,13 +87,23 @@ class GSaveAudioToImmich(SaveAudioAdvanced):
                             tooltip="Optional album to add the video to."),
             io.String.Input("tags", default="", optional=True,
                             tooltip="Optional tags. Comma seperated. Merged with Tags from Settings."),
-
+            # Last, and optional, so workflows saved before it existed load unchanged.
+            io.Combo.Input("server", options=immich_server_names(the_settings),
+                           default=DEFAULT_IMMICH_SERVER, optional=True,
+                           tooltip=IMMICH_SERVER_TOOLTIP),
         ]
         return schema
 
     @classmethod
+    def validate_inputs(cls, server=DEFAULT_IMMICH_SERVER):
+        # Skips ComfyUI's "value not in list" check, which would drop this node before
+        # the file is saved. execute() reports an unknown server after saving to disk.
+        return True
+
+    @classmethod
     def execute(cls, audio, filename_prefix, format, codec=None,
-        image=None,notes="",album_name="",tags="") -> io.NodeOutput:
+        image=None,notes="",album_name="",tags="",
+        server=DEFAULT_IMMICH_SERVER) -> io.NodeOutput:
         # temp
         save_also=True
         computed_prompt=None
@@ -110,7 +121,7 @@ class GSaveAudioToImmich(SaveAudioAdvanced):
         workflow_id = (extra_pnginfo or {}).get("workflow", {}).get("id")
         workflow = None
 
-        settings = get_immich_settings()
+        settings = get_immich_settings(server)
         # Same rule as the image save node: one resolved prompt (this run's
         # graph, else per-workflow last prompt) feeds both the note and
         # /gz/ingest; wired notes win the note.
@@ -237,13 +248,23 @@ class GSaveVideoToImmich(SaveVideo):
                             tooltip="Optional album to add the video to."),
             io.String.Input("tags", default="", optional=True,
                             tooltip="Optional tags. Comma seperated. Merged with Tags from Settings."),
-
+            # Last, and optional, so workflows saved before it existed load unchanged.
+            io.Combo.Input("server", options=immich_server_names(the_settings),
+                           default=DEFAULT_IMMICH_SERVER, optional=True,
+                           tooltip=IMMICH_SERVER_TOOLTIP),
         ]
         return schema
 
     @classmethod
+    def validate_inputs(cls, server=DEFAULT_IMMICH_SERVER):
+        # Skips ComfyUI's "value not in list" check, which would drop this node before
+        # the file is saved. execute() reports an unknown server after saving to disk.
+        return True
+
+    @classmethod
     def execute(cls, video, filename_prefix, format, codec=None,
-                 notes="",album_name="",tags="") -> io.NodeOutput:
+                 notes="",album_name="",tags="",
+        server=DEFAULT_IMMICH_SERVER) -> io.NodeOutput:
         # temp
         save_also=True
         computed_prompt=None
@@ -254,7 +275,7 @@ class GSaveVideoToImmich(SaveVideo):
         workflow_id = (extra_pnginfo or {}).get("workflow", {}).get("id")
         workflow = None
 
-        settings = get_immich_settings()
+        settings = get_immich_settings(server)
         # Same rule as the image save node: one resolved prompt (this run's
         # graph, else per-workflow last prompt) feeds both the note and
         # /gz/ingest; wired notes win the note.

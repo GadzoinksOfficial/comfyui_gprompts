@@ -44,6 +44,8 @@ import json
 import threading
 from .immich_importer import ImmichImporter, json_safe
 from .common import dprint, DynamicPromptEngine, get_logger, set_debug, immich_url
+from .common import (DEFAULT_IMMICH_SERVER, IMMICH_SERVER_TOOLTIP, immich_server_names,
+                     select_immich_server)
 from .image_fit import (ASPECT_OPTIONS, ASPECT_TOOLTIP, MAX_MEGAPIXELS_TOOLTIP,
                         fit_image, open_image)
 
@@ -117,7 +119,7 @@ def apply_settings(params, mode="fill"):
       overwrite a good value.
     Older frontend JS doesn't send a mode, so it gets "fill" too.
     Persists to disk when the result is a complete Immich set, or holds LLM
-    API keys. Returns list of ignored keys."""
+    API keys or named servers. Returns list of ignored keys."""
     skipped = []
     applied = {}
     with settings_lock:
@@ -133,7 +135,7 @@ def apply_settings(params, mode="fill"):
             applied[key] = value
             shown = "***" if is_secret_setting(key) and sval else value
             dprint(f"setting [{key}]={shown} ({mode})")
-        if applied and (not get_missing(the_settings) or any(the_settings.get(k) for k in LLM_SETTING_KEYS)):
+        if applied and (not get_missing(the_settings) or any(the_settings.get(k) for k in NAMED_SETTING_KEYS)):
             persist_settings(dict(the_settings))
     if "debug_logging" in applied:
         set_debug(parse_bool_setting(applied.get("debug_logging")))
@@ -144,6 +146,8 @@ def apply_settings(params, mode="fill"):
 # LLM API keys and named server addresses for the API prompt enhancer loader
 # (Settings > Gadzoinks > LLM)
 LLM_SETTING_KEYS = ("llm_api_key", "llm_api_keys", "llm_servers")
+# Worth saving to disk even when the default Immich server is not set up
+NAMED_SETTING_KEYS = LLM_SETTING_KEYS + ("immich_servers", "immich_api_keys")
 
 def is_secret_setting(key):
     k = key.lower()
@@ -217,9 +221,10 @@ def persist_settings(settings):
 # that never connects, e.g. headless/API usage) still has working values.
 the_settings.update(load_persisted_settings())
 
-def get_immich_settings(wait_seconds=4.0):
+def get_immich_settings(server=DEFAULT_IMMICH_SERVER, wait_seconds=4.0):
     """
-    Return a consistent snapshot of settings for one save operation.
+    Return a consistent snapshot of settings for one save operation, with the
+    hostname, port and API key of the given server (see select_immich_server).
 
     If the current settings are complete, return immediately (no sleep, no
     frontend round-trip - this is the fast path for every image in a batch).
@@ -227,10 +232,15 @@ def get_immich_settings(wait_seconds=4.0):
     up to wait_seconds. If the frontend is unreachable (weak VPN link, no
     browser attached), fall back to the persisted settings from disk.
     """
+    def usable(snap):
+        # An unknown name won't appear by waiting once the named servers are known.
+        return (not get_missing(select_immich_server(snap, server))
+                or (server not in immich_server_names(snap) and snap.get("immich_servers")))
+
     with settings_lock:
         snap = dict(the_settings)
-    if not get_missing(snap):
-        return snap
+    if usable(snap):
+        return select_immich_server(snap, server)
 
     # Ask frontends to resend. send_sync can fail if no client is attached.
     settings_updated.clear()
@@ -245,8 +255,8 @@ def get_immich_settings(wait_seconds=4.0):
         settings_updated.clear()
         with settings_lock:
             snap = dict(the_settings)
-        if not get_missing(snap):
-            return snap
+        if usable(snap):
+            return select_immich_server(snap, server)
 
     # Frontend didn't answer in time - fall back to last persisted good values
     disk = load_persisted_settings()
@@ -256,12 +266,12 @@ def get_immich_settings(wait_seconds=4.0):
         for k, v in snap.items():
             if v not in (None, ""):
                 merged[k] = v
-        if not get_missing(merged):
+        if usable(merged):
             log.info("Gadzoinks: frontend unreachable, using persisted settings")
             with settings_lock:
                 the_settings.update(merged)
-            return merged
-    return snap
+            return select_immich_server(merged, server)
+    return select_immich_server(snap, server)
 
 dprint("LOADING GPROMPTS")
 
@@ -295,6 +305,14 @@ def process_deletion_queue():
 
 def get_missing(settings):
     missing = []
+    name = settings.get("immich_named_server")
+    if name:
+        if not settings.get("immich_hostname"):
+            known = ", ".join(immich_server_names(settings))
+            return [f"Immich server '{name}' in 'Immich servers, named' (known servers: {known})"]
+        if not settings.get("immich_apikey"):
+            return [f"API key for Immich server '{name}' in 'Immich API keys, named' (add {name}=its key)"]
+        return []
     if not settings.get("immich_hostname"): missing.append("Hostname")
     if not settings.get("immich_port"):     missing.append("Port")
     if not settings.get("immich_apikey"):   missing.append("Api Key")
@@ -794,6 +812,11 @@ class GImageSaveImmich(SaveImage):
                 "computed_prompt": ("*", {
                     "default": "",
                     "tooltip": "Prompt recorded in metadata/Immich (e.g. an enhanced caption). Also used as the note unless notes is wired"
+                }),
+                # Last, and optional, so workflows saved before it existed load unchanged.
+                "server": (immich_server_names(the_settings), {
+                    "default": DEFAULT_IMMICH_SERVER,
+                    "tooltip": IMMICH_SERVER_TOOLTIP
                 })
             },
             "hidden": {
@@ -802,6 +825,12 @@ class GImageSaveImmich(SaveImage):
                 "extra_pnginfo": "EXTRA_PNGINFO",
             },
         }
+
+    @classmethod
+    def VALIDATE_INPUTS(cls, server=DEFAULT_IMMICH_SERVER):
+        # Skips ComfyUI's "value not in list" check, which would drop this node before
+        # the image is saved. execute() reports an unknown server after saving to disk.
+        return True
 
     CATEGORY = "gprompts/immich"
     RETURN_TYPES = ()
@@ -815,7 +844,7 @@ class GImageSaveImmich(SaveImage):
         "creates a new Notes node and then saves with that in the workflow."
     )
 
-    def execute(self, image=None, filename_prefix="ComfyUI", album=None,tags="",save_also=True, notes=None, computed_prompt=None,unique_id=0, prompt = None,extra_pnginfo=None):
+    def execute(self, image=None, filename_prefix="ComfyUI", album=None,tags="",save_also=True, notes=None, computed_prompt=None,unique_id=0, prompt = None,extra_pnginfo=None, server=DEFAULT_IMMICH_SERVER):
         global last_processed_result,last_processed_result_workflow_id,promtpForId,filename_counter
         filename_counter = filename_counter+1
         workflow_id = (extra_pnginfo or {}).get("workflow", {}).get("id")
@@ -825,7 +854,7 @@ class GImageSaveImmich(SaveImage):
         # instant when settings are already known; only blocks (bounded) when
         # they are genuinely missing. Falls back to persisted settings if the
         # frontend is unreachable (e.g. semi-disconnected VPN client).
-        settings = get_immich_settings()
+        settings = get_immich_settings(server)
         #dprint(f"workflow_id {workflow_id}   last_prompt:{last_prompt}")
         #dprint(f"entry extra_pnginfo:\n{extra_pnginfo}")
         #dprint(f"prompt:\n{prompt}")

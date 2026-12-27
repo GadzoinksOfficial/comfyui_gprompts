@@ -47,7 +47,7 @@ import comfy.model_management as model_management
 import comfy.utils
 from comfy_api.latest import io
 
-from .common import get_logger
+from .common import get_logger, parse_named_keys
 from .comfyui_gprompts import get_setting
 from .enhanced_prompt import (
     PromptEnhancerType, PromptEnhancerBase, PE_CONTRACT_KEY, STOP_STRINGS,
@@ -90,16 +90,6 @@ ANTHROPIC_VERSION = "2023-06-01"
 # API keys (Settings > Gadzoinks > LLM)
 # ----------------------------------------------------------------------------
 _KEY_LOOKUP = {"missing_since": 0.0}
-
-
-def parse_named_keys(text):
-    """'openrouter=sk-1; dashscope=sk-2' (also newline/comma separated) -> dict"""
-    keys = {}
-    for part in re.split(r"[;\n,]", text or ""):
-        name, sep, value = part.partition("=")
-        if sep and name.strip() and value.strip():
-            keys[name.strip()] = value.strip()
-    return keys
 
 
 def resolve_api_key(name):

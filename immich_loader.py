@@ -17,8 +17,9 @@ from aiohttp import web
 from comfy_api.latest import io as cio
 from server import PromptServer
 
-from .common import get_logger, immich_url
-from .comfyui_gprompts import get_immich_settings, get_missing, masked_settings
+from .common import (DEFAULT_IMMICH_SERVER, IMMICH_SERVER_TOOLTIP, get_logger, immich_server_names,
+                     immich_url)
+from .comfyui_gprompts import get_immich_settings, get_missing, masked_settings, the_settings
 from .immich_importer import ImmichImporter, ImmichError
 from .image_fit import (ASPECT_OPTIONS, ASPECT_TOOLTIP, MAX_MEGAPIXELS_TOOLTIP,
                         fit_image, open_image)
@@ -400,6 +401,10 @@ class GLoadImageFromImmich(cio.ComfyNode):
                                          "URL /photos/<id>). When set, album, tag, favorites, "
                                          "rating and index are ignored. Apps like GZViewer set it "
                                          "to pick a reference image."),
+                cio.Combo.Input("server", options=immich_server_names(the_settings),
+                                default=DEFAULT_IMMICH_SERVER, optional=True,
+                                tooltip=IMMICH_SERVER_TOOLTIP + " Albums, tags and asset_id "
+                                        "belong to one server."),
             ],
             outputs=[
                 cio.Image.Output("image", display_name="image"),
@@ -437,8 +442,8 @@ class GLoadImageFromImmich(cio.ComfyNode):
 
     @classmethod
     def execute(cls, album, tag, favorites_only, min_rating, index, max_megapixels=0.0,
-                aspect="free", asset_id="") -> cio.NodeOutput:
-        settings = get_immich_settings()
+                aspect="free", asset_id="", server=DEFAULT_IMMICH_SERVER) -> cio.NodeOutput:
+        settings = get_immich_settings(server)
         missing = get_missing(settings)
         if missing:
             log.debug("settings snapshot: %s", masked_settings(settings))
@@ -458,7 +463,7 @@ class GLoadImageFromImmich(cio.ComfyNode):
                 label, assets, used = f"asset {asset_id}", [asset], 0
             else:
                 stars = parse_min_rating(min_rating)
-                key = (url, album.lower(), tag.lower(), bool(favorites_only), stars)
+                key = (url, settings.get("immich_apikey"), album.lower(), tag.lower(), bool(favorites_only), stars)
                 if index == 0 or key not in _ASSET_LISTS:
                     _ASSET_LISTS[key] = list_images(importer, album, tag, bool(favorites_only), stars)
                 label, assets = _ASSET_LISTS[key]
@@ -468,13 +473,17 @@ class GLoadImageFromImmich(cio.ComfyNode):
                 asset = assets[used]
             img, src, info, used_file, fit = load_asset(importer, asset, max_megapixels, aspect)
         except ImmichError as e:
-            raise ValueError(f"Load From Immich: {e}") from e
+            hint = ""
+            if asset_id and len(immich_server_names(settings)) > 1:
+                hint = f" (server is '{server}'; an asset_id only exists on the server it came from)"
+            raise ValueError(f"Load From Immich: {e}{hint}") from e
 
         found = read_prompt(info, src)
         image, mask, width, height = to_tensors(img)
         exif = asset.get("exifInfo") or {}
         filename = asset.get("originalFileName") or asset["id"]
         meta = {
+            "server": server,
             "asset_id": asset["id"],
             "file_name": filename,
             "filters": label,
@@ -508,12 +517,12 @@ class GLoadImageFromImmich(cio.ComfyNode):
 # Album and tag names for the node's pickers (web/js/gadzoinks.js)
 # ----------------------------------------------------------------------------
 NAMES_TTL = 60          # seconds; 'refresh' in the picker skips the cache
-_names_cache = {"at": 0.0, "key": None, "data": None}
+_names_cache = {}       # (url, API key) -> (time, data)
 
 
-def immich_names(refresh=False):
+def immich_names(refresh=False, server=DEFAULT_IMMICH_SERVER):
     """{'albums': [...], 'tags': [...], 'error': str|None}, sorted by name."""
-    settings = get_immich_settings()
+    settings = get_immich_settings(server)
     missing = get_missing(settings)
     if missing:
         return {"albums": [], "tags": [], "error": f"Immich is not set up: missing {', '.join(missing)} "
@@ -521,9 +530,9 @@ def immich_names(refresh=False):
     url = immich_url(settings)
     key = (url, settings.get("immich_apikey"))
     now = time.time()
-    if (not refresh and _names_cache["key"] == key and _names_cache["data"] is not None
-            and now - _names_cache["at"] < NAMES_TTL):
-        return _names_cache["data"]
+    at, cached = _names_cache.get(key, (0.0, None))
+    if not refresh and cached is not None and now - at < NAMES_TTL:
+        return cached
     importer = ImmichImporter(url, settings.get("immich_apikey"), importer_name="GLoadImageFromImmich")
     data, errors = {"albums": [], "tags": [], "error": None}, []
     try:
@@ -541,20 +550,27 @@ def immich_names(refresh=False):
         errors.append(str(e))
     data["error"] = "; ".join(dict.fromkeys(errors)) or None
     if not errors:
-        _names_cache.update(at=now, key=key, data=data)
+        _names_cache[key] = (now, data)
     return data
 
 
 @PromptServer.instance.routes.get("/gadzoinks/immich/names")
 async def immich_names_route(request):
     refresh = request.rel_url.query.get("refresh") in ("1", "true")
+    server = request.rel_url.query.get("server") or DEFAULT_IMMICH_SERVER
     loop = asyncio.get_running_loop()
     try:            # blocking HTTP and the settings wait stay off the event loop
-        data = await loop.run_in_executor(None, immich_names, refresh)
+        data = await loop.run_in_executor(None, immich_names, refresh, server)
     except Exception as e:
         log.warning(f"Load From Immich: listing albums and tags failed: {e}")
         data = {"albums": [], "tags": [], "error": str(e)}
     return web.json_response(data)
+
+
+@PromptServer.instance.routes.get("/gadzoinks/immich/servers")
+async def immich_servers_route(request):
+    """Server names for the nodes' dropdown and for apps. No addresses or keys."""
+    return web.json_response({"servers": immich_server_names(the_settings)})
 
 
 IMMICH_LOADER_NODES = {"GLoadImageFromImmich": GLoadImageFromImmich}

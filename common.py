@@ -86,6 +86,56 @@ def dprint(a):
     log.debug("%s", a)
 
 
+def parse_named_keys(text):
+    """'openrouter=sk-1; dashscope=sk-2' (also newline/comma separated) -> dict"""
+    keys = {}
+    for part in re.split(r"[;\n,]", text or ""):
+        name, sep, value = part.partition("=")
+        if sep and name.strip() and value.strip():
+            keys[name.strip()] = value.strip()
+    return keys
+
+
+# ----------------------------------------------------------------------------
+# Immich servers. The Hostname, Port and API Key settings are the server called
+# "default"; more can be added by name in 'Immich servers, named' and 'Immich API
+# keys, named'. Nodes store only the name, never the address or key.
+# ----------------------------------------------------------------------------
+DEFAULT_IMMICH_SERVER = "default"
+IMMICH_SERVER_TOOLTIP = (
+    "Which Immich server to use. 'default' is the Hostname and API Key in Settings > "
+    "Gadzoinks (or the first named server, if those are blank). Add others there in "
+    "'Immich servers, named'.")
+
+
+def immich_server_names(settings):
+    """Names for the nodes' server list, default first."""
+    named = parse_named_keys(settings.get("immich_servers"))
+    return [DEFAULT_IMMICH_SERVER] + [n for n in named if n != DEFAULT_IMMICH_SERVER]
+
+
+def select_immich_server(settings, server):
+    """Copy of settings whose hostname, port and API key are those of the named
+    server. An unknown name is never replaced by the default server: the copy then
+    has no address, and get_missing() reports the name."""
+    settings = dict(settings)
+    named = parse_named_keys(settings.get("immich_servers"))
+    server = (server or "").strip() or DEFAULT_IMMICH_SERVER
+    if server == DEFAULT_IMMICH_SERVER:
+        if settings.get("immich_hostname") or not named:
+            return settings
+        server = DEFAULT_IMMICH_SERVER if DEFAULT_IMMICH_SERVER in named else next(iter(named))
+    address = named.get(server, "")
+    scheme = address.partition("://")[0].lower() if "://" in address else ""
+    settings.update(
+        immich_named_server=server,
+        immich_hostname=address,
+        # A full URL means what it means in a browser; a bare name gets Immich's own port.
+        immich_port={"http": "80", "https": "443"}.get(scheme, "2283"),
+        immich_apikey=parse_named_keys(settings.get("immich_api_keys")).get(server, ""))
+    return settings
+
+
 def immich_url(settings):
     """Immich's base URL from the Hostname and Port settings.
 

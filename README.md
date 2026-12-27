@@ -790,6 +790,27 @@ The server's settings win: when a ComfyUI page opens, its Settings screen is upd
 an old tab or another computer can't change them. Only changing a setting in Settings > Gadzoinks does.
 (API keys are never sent back to the browser, so a browser may still show an old key; re-enter it to replace the server's.)
 
+### More than one Immich server
+The Hostname, Port and API Key above are the server called `default`. To add others, give each one a
+name in Settings > Gadzoinks, in two lists that use the same names:
+
+- *Immich servers, named*: `studio=http://192.168.1.30:2283; photos=https://photos.example.com`
+- *Immich API keys, named*: `studio=KEY1; photos=KEY2`
+
+An address with `http://` or `https://` means what it does in a browser, so include the port if there
+is one. A bare name such as `studio=192.168.1.30` uses http and port 2283.
+
+Every Immich node has a **server** list to pick from. To use reference images from several servers,
+add one *Load Image From Immich* per server; to save to two servers, use two save nodes.
+
+- Workflows and the images saved from them hold only the name, never the address or key.
+- `default` means whatever this ComfyUI has as its default, so a workflow using it works on any
+  machine. If Hostname is blank, `default` is the first named server.
+- A name this ComfyUI doesn't have gives an error; it never falls back to another server. The save
+  nodes still keep the file in ComfyUI's output folder when that happens.
+- Default Album and Default Tags apply to every server.
+- Apps can read the names from `GET /gadzoinks/immich/servers`.
+
 To load with *Load Image From Immich*, the API key also needs `album.read`, `tag.read`,
 `asset.read`, `asset.download` and `asset.view` (or simply `all`).
 
@@ -806,6 +827,7 @@ Supports adding images to albums, and adding tags.
 - **computed_prompt**: ignore, will probably be removed.
 - **album**: add the image to this album. The album is created if it does not exist.
 - **tags**: comma separated tags, merged with the Default Tags from Settings.
+- **server**: which Immich server to save to (see *More than one Immich server*).
 - **save_also**: if enabled, the image is saved as normal with ComfyUI. If disabled, the image on ComfyUI is deleted after upload.
 
 ## Save Video To Immich Server
@@ -855,6 +877,8 @@ list the albums and tags in your Immich (type to filter the list). Picking one f
 minute). You can also type a name, or connect a text output to the box. Names are not
 case-sensitive; one that isn't found gives an error listing the albums or tags there are.
 
+- **server**: which Immich server to load from (see *More than one Immich server*). The pickers list
+  that server's albums and tags.
 - **index**: which image, oldest first by date taken; wraps around. Leave the control under it on
   `increment` and queue as many runs as the `count` output says. Videos are skipped.
 - **asset_id** (optional): load exactly this asset, by its Immich id (the part after `/photos/` in
