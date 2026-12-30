@@ -335,7 +335,7 @@ async function legacyGetFallback(payload) {
 // Immich nodes: keep the server list current when the named servers change, so
 // a new one can be picked without reloading the page.
 // ---------------------------------------------------------------------------
-const IMMICH_NODES = ["GLoadImageFromImmich", "GImageSaveImmich", "GSaveVideoToImmich", "GSaveAudioToImmich"];
+const IMMICH_NODES = ["GLoadImageFromImmich", "GLoadCharacterViewsFromImmich", "GImageSaveImmich", "GSaveVideoToImmich", "GSaveAudioToImmich"];
 let immichServers = null;       // names from the backend; null until first read
 
 function applyImmichServers(node) {
@@ -376,13 +376,25 @@ app.registerExtension({
 
 
 // ---------------------------------------------------------------------------
-// Load Image From Immich: "choose album" / "choose tag" pickers.
-// The album and tag text boxes stay as they are (typeable, linkable, saved as
+// Load Image From Immich: "choose album" / "choose tag" pickers, and
+// Load Character Views From Immich: "choose character".
+// The text boxes stay as they are (typeable, linkable, saved as
 // before); each picker lists the names from Immich and fills its box. The
 // picker buttons are not saved with the workflow or sent to the server.
 // ---------------------------------------------------------------------------
 const IMMICH_ANY = "(any)";
 const IMMICH_REFRESH = "↻ refresh list";
+// Node -> its text boxes that get a picker: what it lists, and the names' key
+// in the backend's answer.
+const IMMICH_PICKERS = {
+    GLoadImageFromImmich: {
+        album: { label: "album", key: "albums", canBeBlank: true },
+        tag: { label: "tag", key: "tags", canBeBlank: true },
+    },
+    GLoadCharacterViewsFromImmich: {
+        character_id: { label: "character", key: "characters", canBeBlank: false },
+    },
+};
 
 async function fetchImmichNames(server, refresh) {
     const query = new URLSearchParams({ server });
@@ -413,26 +425,27 @@ function menuEvent(event) {
     return new MouseEvent("pointerdown", { clientX: src.clientX, clientY: src.clientY, bubbles: true });
 }
 
-async function openImmichPicker(node, target, field, event, refresh = false) {
+async function openImmichPicker(node, target, picker, event, refresh = false) {
     const ev = menuEvent(event);
     const server = node.widgets?.find((w) => w.name === "server")?.value || "default";
     const data = await fetchImmichNames(server, refresh);
-    const names = (field === "album" ? data.albums : data.tags) || [];
-    const values = [IMMICH_ANY, ...names, IMMICH_REFRESH];
+    const names = data[picker.key] || [];
+    const top = picker.canBeBlank ? [IMMICH_ANY] : [];
+    const values = [...top, ...names, IMMICH_REFRESH];
     if (data.error) {
-        values.splice(1, 0, { content: `⚠ ${data.error}`, disabled: true });
+        values.splice(top.length, 0, { content: `⚠ ${data.error}`, disabled: true });
     } else if (!names.length) {
-        values.splice(1, 0, { content: `no ${field}s in Immich`, disabled: true });
+        values.splice(top.length, 0, { content: `no ${picker.label}s in Immich`, disabled: true });
     }
     new LiteGraph.ContextMenu(values, {
         event: ev,
         // "dark" is the combo-box style; the frontend adds a type-to-filter box to it.
         className: "dark",
-        title: (field === "album" ? "Immich albums" : "Immich tags") + (server === "default" ? "" : ` on ${server}`),
+        title: `Immich ${picker.label}s` + (server === "default" ? "" : ` on ${server}`),
         callback: (value) => {
             const v = typeof value === "string" ? value : value?.content;
             if (v === IMMICH_REFRESH) {
-                openImmichPicker(node, target, field, ev, true);
+                openImmichPicker(node, target, picker, ev, true);
                 return;
             }
             if (typeof value !== "string") return;          // a disabled note
@@ -447,17 +460,18 @@ async function openImmichPicker(node, target, field, event, refresh = false) {
 app.registerExtension({
     name: "Gadzoinks.ImmichLoaderPickers",
     async beforeRegisterNodeDef(nodeType, nodeData) {
-        if (nodeData?.name !== "GLoadImageFromImmich") return;
+        const pickers = IMMICH_PICKERS[nodeData?.name];
+        if (!pickers) return;
         const onNodeCreated = nodeType.prototype.onNodeCreated;
         nodeType.prototype.onNodeCreated = function () {
             const r = onNodeCreated?.apply(this, arguments);
-            for (const field of ["album", "tag"]) {
+            for (const [field, picker] of Object.entries(pickers)) {
                 const target = this.widgets?.find((w) => w.name === field);
                 if (!target) continue;
                 // Appended after all real widgets, and not serialized, so saved
                 // workflows keep their widget positions.
-                const button = this.addWidget("button", `▾ choose ${field}`, null,
-                    (widget, canvas, node, pos, event) => openImmichPicker(this, target, field, event),
+                const button = this.addWidget("button", `▾ choose ${picker.label}`, null,
+                    (widget, canvas, node, pos, event) => openImmichPicker(this, target, picker, event),
                     { serialize: false });
                 button.serialize = false;
             }

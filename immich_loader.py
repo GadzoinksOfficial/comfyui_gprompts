@@ -516,17 +516,34 @@ class GLoadImageFromImmich(cio.ComfyNode):
 # ----------------------------------------------------------------------------
 # Album and tag names for the node's pickers (web/js/gadzoinks.js)
 # ----------------------------------------------------------------------------
+# The order Load Character Views From Immich puts them in.
+CHARACTER_VIEWS = ("front", "left", "back", "right")
+
+
+def character_ids(tag_names):
+    """The IDs that have views, from the tags: every <ID> with a character_<ID> tag,
+    or with both front_<ID> and another view (sheets split before that tag was added)."""
+    kinds = {}
+    for name in tag_names:
+        kind, sep, ident = name.partition("_")
+        if sep and ident and "/" not in name and kind.lower() in (*CHARACTER_VIEWS, "character"):
+            kinds.setdefault(ident.lower(), (ident, set()))[1].add(kind.lower())
+    return sorted((ident for ident, found in kinds.values()
+                   if "character" in found or ("front" in found and len(found) > 1)), key=str.lower)
+
+
 NAMES_TTL = 60          # seconds; 'refresh' in the picker skips the cache
 _names_cache = {}       # (url, API key) -> (time, data)
 
 
 def immich_names(refresh=False, server=DEFAULT_IMMICH_SERVER):
-    """{'albums': [...], 'tags': [...], 'error': str|None}, sorted by name."""
+    """{'albums': [...], 'tags': [...], 'characters': [...], 'error': str|None}, sorted by name."""
     settings = get_immich_settings(server)
     missing = get_missing(settings)
     if missing:
-        return {"albums": [], "tags": [], "error": f"Immich is not set up: missing {', '.join(missing)} "
-                                                   f"(Settings > Gadzoinks)."}
+        return {"albums": [], "tags": [], "characters": [],
+                "error": f"Immich is not set up: missing {', '.join(missing)} "
+                         f"(Settings > Gadzoinks)."}
     url = immich_url(settings)
     key = (url, settings.get("immich_apikey"))
     now = time.time()
@@ -534,7 +551,7 @@ def immich_names(refresh=False, server=DEFAULT_IMMICH_SERVER):
     if not refresh and cached is not None and now - at < NAMES_TTL:
         return cached
     importer = ImmichImporter(url, settings.get("immich_apikey"), importer_name="GLoadImageFromImmich")
-    data, errors = {"albums": [], "tags": [], "error": None}, []
+    data, errors = {"albums": [], "tags": [], "characters": [], "error": None}, []
     try:
         data["albums"] = sorted({str(a.get("albumName")) for a in importer.list_albums()
                                  if a.get("albumName")}, key=str.lower)
@@ -546,6 +563,7 @@ def immich_names(refresh=False, server=DEFAULT_IMMICH_SERVER):
     try:
         data["tags"] = sorted({str(t.get("value") or t.get("name")) for t in importer.list_tags()
                                if t.get("value") or t.get("name")}, key=str.lower)
+        data["characters"] = character_ids(data["tags"])
     except ImmichError as e:
         errors.append(str(e))
     data["error"] = "; ".join(dict.fromkeys(errors)) or None
@@ -563,7 +581,7 @@ async def immich_names_route(request):
         data = await loop.run_in_executor(None, immich_names, refresh, server)
     except Exception as e:
         log.warning(f"Load From Immich: listing albums and tags failed: {e}")
-        data = {"albums": [], "tags": [], "error": str(e)}
+        data = {"albums": [], "tags": [], "characters": [], "error": str(e)}
     return web.json_response(data)
 
 

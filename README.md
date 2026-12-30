@@ -911,6 +911,32 @@ preview JPEG instead (about 1440 px, no prompt metadata) and says so in the log.
 **Immich versions**: it uses the album and tag search filters that Immich 3.2 deprecated but
 still accepts, and falls back to the album's own asset list on older servers.
 
+## Load Character Views From Immich
+Loads every view of a character at once, by its ID, for 3D models or as references. The views are
+found by their tags: `front_6315`, `left_6315`, `back_6315` and `right_6315` are the character `6315`.
+My Immich fork (below) makes the views and tags when it splits a character sheet, but tags added by
+hand work the same, on any Immich server.
+
+- **character_id**: the ID, not case-sensitive. **▾ choose character** lists the ones in your Immich.
+- **max_megapixels**: scales the images down, as in *Load Image From Immich*. 0 = original size.
+- **server**: which Immich server to load from (see *More than one Immich server*).
+
+**Outputs**
+- `front`, `left`, `back`, `right`: one image each. Left and right are the character's own.
+- `other_views`: left, back and right in one batch, without any that don't exist.
+- `sheet`: the original character sheet (tag `sheet_6315`).
+- `views_found`: which views there are, such as `front, left, back`.
+
+**With Meshy: Multi-Image to Model**: connect `front` to the first image input and `other_views` to
+the second. The Meshy node takes a batch apart, so this sends 2 to 4 images, and the same workflow
+works for a character without a right view.
+
+**Missing views**: nodes connected to a view that doesn't exist are skipped, and the rest of the
+workflow runs. An unknown ID, or no front view, is an error. If several images have the same tag,
+the one added last is used and the log says so. Transparent views are put on white.
+
+Immich is checked at every run, but nothing after this node runs again unless the images changed.
+
 ** Immich support **
 All of these nodes work with standard Immich, but I have my own fork of Immich with extra features such as the ability to see the prompt and metadata of an Image, and the ability to search for text in a prompt ( find all images of dragons )
 The installation is still rough, https://github.com/neal3000/immich_gadzoinks/tree/immich_gadzoinks
