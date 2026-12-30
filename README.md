@@ -1,7 +1,7 @@
 # ComfyUI GPrompts Nodes
 
 ## Introduction
-This package provides custom nodes for ComfyUI that enhance prompt generation, string formatting, and saving images, video, and audio.
+This package provides custom nodes for ComfyUI that enhance prompt generation and string formatting, and that save images, video, and audio and load images back.
 
 ## Nodes Overview
 - **GPrompts** - Create dynamic prompts with random or sequential selection. Also supports wildcard files.
@@ -12,6 +12,8 @@ This package provides custom nodes for ComfyUI that enhance prompt generation, s
 - **Save Image To Immich Server** - Save images with embedded workflow notes to an Immich server.
 - **Save Video To Immich Server** - Save videos to an Immich server.
 - **Save Audio To Immich Server** - Save audio to an Immich server (as an mp4 with a cover image).
+- **Load Image From Immich** - Step through the Immich images that match an album, tag, favorite or rating filter, or load one by its id, and read back the prompt it was created with.
+- **Load Character Views From Immich** - Load the front, left, back and right views of a character at once, by its ID, for 3D models or as references.
 
 ---
 
@@ -801,7 +803,7 @@ An address with `http://` or `https://` means what it does in a browser, so incl
 is one. A bare name such as `studio=192.168.1.30` uses http and port 2283.
 
 Every Immich node has a **server** list to pick from. To use reference images from several servers,
-add one *Load Image From Immich* per server; to save to two servers, use two save nodes.
+add one load node per server; to save to two servers, use two save nodes.
 
 - Workflows and the images saved from them hold only the name, never the address or key.
 - `default` means whatever this ComfyUI has as its default, so a workflow using it works on any
@@ -811,7 +813,7 @@ add one *Load Image From Immich* per server; to save to two servers, use two sav
 - Default Album and Default Tags apply to every server.
 - Apps can read the names from `GET /gadzoinks/immich/servers`.
 
-To load with *Load Image From Immich*, the API key also needs `album.read`, `tag.read`,
+To load with *Load Image From Immich* or *Load Character Views From Immich*, the API key also needs `album.read`, `tag.read`,
 `asset.read`, `asset.download` and `asset.view` (or simply `all`).
 
 ## Save Image To Immich Server
@@ -937,9 +939,15 @@ the one added last is used and the log says so. Transparent views are put on whi
 
 Immich is checked at every run, but nothing after this node runs again unless the images changed.
 
-** Immich support **
-All of these nodes work with standard Immich, but I have my own fork of Immich with extra features such as the ability to see the prompt and metadata of an Image, and the ability to search for text in a prompt ( find all images of dragons )
-The installation is still rough, https://github.com/neal3000/immich_gadzoinks/tree/immich_gadzoinks
+**Getting the views**: in the GZViewer Mac app, right-click a character sheet and choose *Split Character
+Sheet…*, or call the fork's sheet API (`docker/gadzoinks/SHEET_API.md` there).
+
+## Immich support
+All of these nodes work with standard Immich. I also have my own fork of Immich with extra features:
+it shows the prompt and other generation details of an image, searches for text in prompts (find all
+images of dragons), can tag images automatically by what they show, and splits character sheets into views.
+One script installs it with Docker:
+https://github.com/neal3000/immich_gadzoinks/blob/immich_gadzoinks_v3/README_GADZOINKS.md#quick-install
 
 ---
 
