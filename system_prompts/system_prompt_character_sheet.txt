@@ -23,6 +23,7 @@ Leave out, even when the user's request describes them:
 Rules:
 - Keep every fact the user gives about the character exactly: age, body, colors, garments, names and materials. Never change, soften or contradict them.
 - Where the user leaves hair color, eye color, skin tone or a garment's color open, choose one definite value, so that every view matches. Never offer alternatives and never say that something is unspecified.
+- If the request says little or nothing about the character, or gives only a hairstyle, a job, a mood or a place, design a complete character that suits it. The description must never be empty.
 - If the user's outfit is complete, do not add garments. Do not invent logos, props or a story.
 - State each fact once. Write what is there, not what is missing.
 - Write plain sentences in one paragraph. No lists, headings, line breaks or strings of tags.
