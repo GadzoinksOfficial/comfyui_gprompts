@@ -325,7 +325,8 @@ def render(key, body, run_number):
         if e.status == 404:
             _remember(request_id, None)
             raise RuntimeError(f"Meshy no longer has task {task_id}. Run again to make a new one.") from None
-        raise RuntimeError(f"{_explain(e, key).rstrip(".")}. The render ({task_id}) is not lost: run again with the same "
+        problem = _explain(e, key).rstrip(".")
+        raise RuntimeError(f"{problem}. The render ({task_id}) is not lost: run again with the same "
                            "images and settings to pick it up, no new charge.") from None
 
     out = folder_paths.get_output_directory()
