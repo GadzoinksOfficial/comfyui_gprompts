@@ -1133,6 +1133,33 @@ def with_second_try(once, user_text, system_prompt, image_count):
     return chosen
 
 
+class EmptyAnswer(RuntimeError):
+    """The LLM answered, but with no prompt in it."""
+
+
+def enhance_nonempty(enhancer, user_text, seed, refs=()):
+    """enhancer.enhance, asked once more when the answer is empty. If that is empty
+    too, the error shows the request, since that is usually where the cause is."""
+    def ask(text, ask_seed):
+        if refs:
+            return enhancer.enhance(text, ask_seed, images=list(refs))
+        return enhancer.enhance(text, ask_seed)
+    try:
+        return ask(user_text, seed)
+    except EmptyAnswer:
+        check_interrupted()
+        log.warning("GPromptsEnhanced: the LLM's answer was empty; asking once more")
+    try:
+        return ask("Your previous answer to the request below was empty. Write the full answer this "
+                   "time, and add fitting details where the request gives none. The request:\n\n"
+                   + user_text, seed + 1 if seed > 0 else seed)
+    except EmptyAnswer as e:
+        request = user_text.strip()
+        shown = f"The request was:\n{request[:500]}" if request else \
+            "The request was empty: check the node's text and any wildcards in it."
+        raise RuntimeError(f"The LLM returned an empty prompt twice. {shown}\n\n{e}") from None
+
+
 def finalize_result(raw, finish, thinking, contract, max_new_tokens, system_prompt="", image_count=0,
                     warn=True):
     """Check and parse a finished generation (any backend). warn=False: leave the H3
@@ -1143,7 +1170,7 @@ def finalize_result(raw, finish, thinking, contract, max_new_tokens, system_prom
             f"Set plan_tokens (e.g. 800) or increase max_new_tokens.")
     result = parse_enhancer_output(raw)
     if not result.prompt:
-        raise RuntimeError(f"The LLM returned no prompt. Raw output:\n{raw[-2000:]}")
+        raise EmptyAnswer(f"The LLM returned no prompt. Raw output:\n{raw[-2000:]}")
     if contract and not result.parse_ok:
         answer = raw.rpartition("</think>")[2].strip() if "</think>" in raw else raw.strip()
         excerpt = answer if len(answer) <= 700 else answer[:500] + " ... " + answer[-150:]
@@ -1988,10 +2015,7 @@ class GPromptsEnhanced(io.ComfyNode):
             engine.rng.setstate(saved)
         llm_seed = seed + iteration if seed > 0 else seed
         refs = list(refs)
-        if refs:
-            work = lambda: enhancer.enhance(expanded, llm_seed, images=refs)
-        else:
-            work = lambda: enhancer.enhance(expanded, llm_seed)
+        work = lambda: enhance_nonempty(enhancer, expanded, llm_seed, refs)
         log.debug(f"GPromptsEnhanced: prefetching iteration {iteration}: {expanded}")
         return _Prefetch(iteration, expanded, values, seed, work)
 
@@ -2127,9 +2151,7 @@ class GPromptsEnhanced(io.ComfyNode):
             log.debug(f"GPromptsEnhanced: enhancing (iteration {iteration}, {enhance}): {user_text}")
             if refs:
                 log.debug(f"GPromptsEnhanced: with {len(refs)} reference image(s)")
-                state["result"] = enhancer.enhance(user_text, llm_seed, images=refs)
-            else:
-                state["result"] = enhancer.enhance(user_text, llm_seed)
+            state["result"] = enhance_nonempty(enhancer, user_text, llm_seed, refs)
             state["anchors"] = values
             final = state["result"].prompt
         else:
