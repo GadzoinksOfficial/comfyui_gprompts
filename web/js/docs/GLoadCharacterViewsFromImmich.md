@@ -14,8 +14,10 @@ Loads every view of a character at once, by its ID. The views are found by their
 - `sheet`: the original character sheet (tag `sheet_6315`).
 - `views_found`: which views there are, such as `front, left, back`.
 
-## With Meshy: Multi-Image to Model
-Connect `front` to the first image input and `other_views` to the second. That works with or without
+## With Meshy
+*Meshy Multi-View (My Key)*: connect `front` and `other_views` to the inputs of the same names.
+
+ComfyUI's own *Meshy: Multi-Image to Model*: connect `front` to the first image input and `other_views` to the second. That works with or without
 a right view.
 
 ## Missing views

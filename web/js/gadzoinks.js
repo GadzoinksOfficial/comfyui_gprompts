@@ -25,6 +25,7 @@ const SETTING_MAP = {
     "Gadzoinks.llm.api_key":             "llm_api_key",
     "Gadzoinks.llm.api_keys":            "llm_api_keys",
     "Gadzoinks.llm.servers":             "llm_servers",
+    "Gadzoinks.meshy.api_key":           "meshy_api_key",
     "Gadzoinks.debug_logging":           "debug_logging",
 };
 
@@ -232,6 +233,18 @@ app.registerExtension({
             defaultValue: "",
             category: ["Gadzoinks", "LLM", "Servers"],
             onChange: pushEdit("llm_servers"),
+        },
+        {
+            // Kept here, not on the node, so it never ends up in saved
+            // workflows or image metadata.
+            id: "Gadzoinks.meshy.api_key",
+            name: "Meshy API key",
+            tooltip: "Used by Meshy Multi-View (My Key). Renders use the credits of your own " +
+                     "Meshy plan. Make a key at meshy.ai/settings/api",
+            type: "text",
+            defaultValue: "",
+            category: ["Gadzoinks", "Meshy", "ApiKey"],
+            onChange: pushEdit("meshy_api_key"),
         },
         {
             // Debug detail in the ComfyUI console. Turn on when reporting a problem.

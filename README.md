@@ -14,6 +14,7 @@ This package provides custom nodes for ComfyUI that enhance prompt generation an
 - **Save Audio To Immich Server** - Save audio to an Immich server (as an mp4 with a cover image).
 - **Load Image From Immich** - Step through the Immich images that match an album, tag, favorite or rating filter, or load one by its id, and read back the prompt it was created with.
 - **Load Character Views From Immich** - Load the front, left, back and right views of a character at once, by its ID, for 3D models or as references.
+- **Meshy Multi-View (My Key)** - Make a 3D model from a character's views with your own Meshy API key and plan, and see your credit balance.
 
 ---
 
@@ -941,6 +942,23 @@ Immich is checked at every run, but nothing after this node runs again unless th
 
 **Getting the views**: in the GZViewer Mac app, right-click a character sheet and choose *Split Character
 Sheet…*, or call the fork's sheet API (`docker/gadzoinks/SHEET_API.md` there).
+
+## Meshy Multi-View (My Key)
+Makes a 3D model from 1 to 4 views with your own Meshy API key, so it uses the credits of your Meshy plan
+and not Comfy credits. Make a key at [meshy.ai/settings/api](https://www.meshy.ai/settings/api) (API access
+needs a paid Meshy plan) and paste it in **Settings > Gadzoinks > Meshy API key**. It is never saved in
+workflows or images.
+
+- **front**, **other_views**: from *Load Character Views From Immich*. Or connect **left**, **back** and **right** singly.
+- **run_number**: change it to pay for another try with the same images and settings.
+- The other settings are those of ComfyUI's own Meshy node.
+
+**Outputs**
+- `model_file`, `meshy_task_id`, `GLB`, `FBX`: as in ComfyUI's own Meshy node.
+- `api_usage`: credits used by the last render, and the balance after it.
+
+If a render is cancelled or the connection is lost, run it again with the same images and settings within
+3 days: the node picks up that render, with no new charge.
 
 ## Immich support
 All of these nodes work with standard Immich. I also have my own fork of Immich with extra features:

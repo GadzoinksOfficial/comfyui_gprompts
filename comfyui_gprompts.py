@@ -119,7 +119,7 @@ def apply_settings(params, mode="fill"):
       overwrite a good value.
     Older frontend JS doesn't send a mode, so it gets "fill" too.
     Persists to disk when the result is a complete Immich set, or holds LLM
-    API keys or named servers. Returns list of ignored keys."""
+    or Meshy API keys or named servers. Returns list of ignored keys."""
     skipped = []
     applied = {}
     with settings_lock:
@@ -147,7 +147,7 @@ def apply_settings(params, mode="fill"):
 # (Settings > Gadzoinks > LLM)
 LLM_SETTING_KEYS = ("llm_api_key", "llm_api_keys", "llm_servers")
 # Worth saving to disk even when the default Immich server is not set up
-NAMED_SETTING_KEYS = LLM_SETTING_KEYS + ("immich_servers", "immich_api_keys")
+NAMED_SETTING_KEYS = LLM_SETTING_KEYS + ("immich_servers", "immich_api_keys", "meshy_api_key")
 
 def is_secret_setting(key):
     k = key.lower()
